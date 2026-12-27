@@ -96,6 +96,10 @@ def test_auth_register_login_profile_and_isolation(client):
     good = client.post("/api/auth/login", json={"email": "alice_test@example.com", "password": "Password123"})
     assert good.status_code == 200
 
+    # Seeded demo account (.local domain) must also be able to log in cleanly.
+    demo = client.post("/api/auth/login", json={"email": "demo@twiggygenie.local", "password": "DemoUser@123"})
+    assert demo.status_code == 200, demo.text
+
     # Protected endpoint requires valid Bearer token
     assert client.get("/api/profile").status_code == 401
     assert client.get("/api/profile", headers={"Authorization": "Bearer invalid"}).status_code == 401

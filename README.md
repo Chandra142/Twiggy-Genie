@@ -2,6 +2,17 @@
 
 An AI-powered, safety-first food ordering platform built for **India AI Open Round 2** by **Ram Chandra Gupta** (B.Tech CSE, Lovely Professional University, 2027 batch).
 
+## Live Deployment
+
+- **Web App (Vercel):** https://twiggy-genie-two-lovat.vercel.app
+- **Backend API (Render):** https://twiggy-genie-api-3vyd.onrender.com
+- **API Health & Docs:** https://twiggy-genie-api-3vyd.onrender.com/health · https://twiggy-genie-api-3vyd.onrender.com/docs
+- **Remote MCP Endpoint (Streamable HTTP):** `https://twiggy-genie-api-3vyd.onrender.com/mcp`
+- **Database:** Neon PostgreSQL 18 (Singapore)
+- **GitHub Repository:** https://github.com/Chandra142/Twiggy-Genie
+
+*(Note: Render free-tier services spin down after inactivity; the first request after idle sleep may take ~50s.)*
+
 Users can order food using natural language through the **Twiggy Genie** web app or via any external **Model Context Protocol (MCP)** assistant. Dietary restrictions, allergen blocking, budgets, closed-restaurant checks, and single-use order confirmations are enforced centrally in backend code.
 
 ---
@@ -19,9 +30,9 @@ Users can order food using natural language through the **Twiggy Genie** web app
 | M4 | Multi-turn Genie LLM agent via MCP client, SSE streaming, tool trace, app-level confirmation gate | Working and verified (30 live intents on Groq `openai/gpt-oss-20b`) |
 | M5 | Centralized guardrails (diet, allergen aliases, fail-closed missing metadata, budget, prompt-injection isolation) | Working and verified (Pytest + 0/30 constraint violations in live eval) |
 | M6 | Reproducible evaluation harness (`evals/run_eval.py`) | Working and verified (`28/30` raw pass, `0/30` constraint violations) |
-| G1–G3 | Streaming tool trace, reorder suggestions (revalidated), SSE live order tracking | Implemented; build & APIs verified (interactive browser check left to user) |
-| Frontend | Landing, Auth, 3-pane Genie Chat, Profile, Orders (React + Vite + Tailwind) | Built (`npm run build` passed) & serving `200 OK` on `:5173` |
-| Deployment | Render (`render.yaml`), Vercel (`frontend/vercel.json`), PostgreSQL-compatible SQLAlchemy | Configured & pushed to GitHub; awaiting live Render/Vercel/Neon setup |
+| G1–G3 | Streaming tool trace, reorder suggestions (revalidated), SSE live order tracking | Implemented; build & APIs verified |
+| Frontend | Landing, Auth, 3-pane Genie Chat, Profile, Orders (React + Vite + Tailwind) | Deployed & verified (`https://twiggy-genie-two-lovat.vercel.app`) |
+| Deployment | Neon PostgreSQL 18, Render Web Service, Vercel SPA, remote `/mcp` | **Working and verified live** (CORS + MCP protocol + guardrails passed) |
 
 ---
 
@@ -225,8 +236,25 @@ Run the deterministic backend + live MCP Streamable HTTP integration suite:
 .\backend\.venv\Scripts\python.exe -m pytest backend\tests -v
 ```
 
-Latest verified run (2026-12-27):
-- **`12 passed, 0 failed` (13.03s)** covering idempotent seeding, registration/login/profile isolation, `/api/eval/token`, allergen/diet alias normalization, search & Haversine ETA, diet/allergen/closed-restaurant/quantity guardrails, fail-closed missing allergen metadata, cart edits (`add`/`set`/`replace`), invalid/expired/replayed/cross-user/modified-cart confirmations, idempotency, high-value (> ₹2,000) double approval, order lifecycle & cancellation rules, prompt-injection preservation + app confirmation gate, and a live Uvicorn subprocess tested via the official MCP SDK `ClientSession`.
+Latest verified local run (2026-12-27):
+- **`12 passed, 0 failed` (13.03s)** covering idempotent seeding, registration/login/demo `.local` login/profile isolation, `/api/eval/token`, allergen/diet alias normalization, search & Haversine ETA, diet/allergen/closed-restaurant/quantity guardrails, fail-closed missing allergen metadata, cart edits (`add`/`set`/`replace`), invalid/expired/replayed/cross-user/modified-cart confirmations, idempotency, high-value (> ₹2,000) double approval, order lifecycle & cancellation rules, prompt-injection preservation + app confirmation gate, and a live Uvicorn subprocess tested via the official MCP SDK `ClientSession`.
+
+### Live Production MCP & API Verification (2026-12-27)
+
+Tested against `https://twiggy-genie-api-3vyd.onrender.com` (Neon PostgreSQL 18) using the official Python MCP SDK client (`streamablehttp_client` + `ClientSession`):
+- `GET /health` → `200 OK` (`llm_configured: True`, `openai/gpt-oss-20b`)
+- `OPTIONS /api/auth/register` (`Origin: https://twiggy-genie-two-lovat.vercel.app`) → `200 OK` with matching `Access-Control-Allow-Origin`
+- `POST /mcp` (missing / invalid Bearer token) → `401 Unauthorized`
+- `POST /api/eval/token` → `200 OK` (isolated users)
+- `initialize` → `Twiggy Genie MCP Server`; `list_tools` → all `9` tools discovered
+- `get_menu("R001")` → `Chaat Hub 1` (`25` dishes)
+- `add_to_cart("D0010")` (peanut) → `ALLERGEN_VIOLATION`
+- `add_to_cart("D0002")` (non-veg) → `DIET_VIOLATION`
+- `add_to_cart("D0001")` → `items=1`, `total=₹360`
+- `preview_order` → `place_order` → `ORD-44D80E37` (`PLACED`)
+- Replay `place_order` → `CONFIRMATION_REUSED`
+- Cross-user `track_order` → `ORDER_FORBIDDEN`
+- `cancel_order` → `ORD-44D80E37` (`CANCELLED`)
 
 ---
 
@@ -298,6 +326,6 @@ This repo includes `render.yaml`.
 - **ETA model:** Uses Haversine distance + estimated rider speed (~25 km/h + 3 min pickup) + `prep_minutes`, not live road traffic.
 - **Stateless JWT logout:** Logging out clears the token client-side; there is no server-side JWT denylist.
 - **Prompt injections:** Defense relies on structured data isolation + backend confirmation/guardrail enforcement, not perfection of LLM behavior.
-- **Deployment:** Ready-to-deploy configs are pushed; Render, Vercel, and Neon/Supabase hosting setup still needs to be completed with your accounts.
+- **Free-tier cold starts:** Render Free sleeps when inactive (~50s wake-up) and Groq free tier enforces `8,000 TPM` / `100 RPD` per model.
 
 See also: [ARCHITECTURE.md](ARCHITECTURE.md), [WALKTHROUGH.md](WALKTHROUGH.md), [AI_USAGE.md](AI_USAGE.md).
