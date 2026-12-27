@@ -200,6 +200,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run Twiggy Genie end-to-end LLM evaluations.")
     parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="Running backend base URL.")
     parser.add_argument("--limit", type=int, default=40, help="Number of intents to evaluate (1-40).")
+    parser.add_argument("--delay-seconds", type=float, default=1.5, help="Pause between intents to respect provider rate limits.")
     parser.add_argument("--output-json", default=str(OUT_JSON))
     parser.add_argument("--output-csv", default=str(OUT_CSV))
     args = parser.parse_args()
@@ -213,7 +214,7 @@ def main() -> int:
         return 2
 
     intents = json.loads(INTENTS_FILE.read_text(encoding="utf-8"))[: max(1, min(args.limit, 40))]
-    print(f"Running {len(intents)} official evaluation intents against {base_url} (model: {hdata.get('llm_model')})...")
+    print(f"Running {len(intents)} official evaluation intents against {base_url} (model: {hdata.get('llm_model')})...", flush=True)
 
     rows: list[dict] = []
     total_violations = 0
@@ -255,9 +256,11 @@ def main() -> int:
         total_tokens += int(usage.get("total_tokens") or 0)
 
         status = "PASS" if passed else "FAIL"
-        print(f"  [{status}] Intent #{iid:02d} ({turn.get('tool_calls',0)} tools, {turn.get('latency_ms',0)} ms) :: {intent['text'][:55]}")
+        print(f"  [{status}] Intent #{iid:02d} ({turn.get('tool_calls',0)} tools, {turn.get('latency_ms',0)} ms) :: {intent['text'][:55]}", flush=True)
         if failures:
-            print(f"         -> {' | '.join(failures)}")
+            print(f"         -> {' | '.join(failures)}", flush=True)
+        if args.delay_seconds > 0:
+            time.sleep(args.delay_seconds)
 
         rows.append(
             {

@@ -5,6 +5,7 @@ from app.config import settings
 from app.models import Dish, Restaurant, User
 from app.services.guardrails import (
     GuardrailError,
+    calculate_charges,
     evaluate_dish_eligibility,
 )
 from app.utils.constants import (
@@ -17,6 +18,7 @@ from app.utils.constants import (
 
 
 def _format_dish(dish: Dish, restaurant: Restaurant, user: User, eta_info: dict, eligible: bool, reasons: list[str]) -> dict:
+    solo = calculate_charges(dish.price)
     return {
         "id": dish.id,
         "restaurant_id": restaurant.id,
@@ -31,6 +33,7 @@ def _format_dish(dish: Dish, restaurant: Restaurant, user: User, eta_info: dict,
         "spice_level": dish.spice_level,
         "allergens": dish.allergens,
         "price": dish.price,
+        "estimated_solo_total": solo["total"],
         "prep_minutes": dish.prep_minutes,
         "rating": dish.rating,
         "distance_km": eta_info["distance_km"],

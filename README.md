@@ -16,12 +16,12 @@ Users can order food using natural language through the **Twiggy Genie** web app
 | M2 | Order preview, placement, timestamp-driven lifecycle simulator, cancellation rules, history | Working and verified (Pytest) |
 | M3 | Authenticated Streamable HTTP MCP server at `/mcp` with all 8 required tools + `confirm_high_value_order` | Working and verified (official MCP SDK client against Uvicorn) |
 | M3 | Single-use expiring `confirmation_id`, cart-hash binding, replay prevention, high-value (> ₹2,000) double approval | Working and verified (Pytest) |
-| M4 | Multi-turn Genie LLM agent via MCP client, SSE streaming, tool trace, app-level confirmation gate | Implemented; live LLM eval pending API key |
-| M5 | Centralized guardrails (diet, allergen aliases, fail-closed missing metadata, budget, prompt-injection isolation) | Working and verified (Pytest); live LLM injection test pending API key |
-| M6 | Reproducible 40-intent evaluation harness (`evals/run_eval.py`) | Implemented; live run pending API key |
-| G1–G3 | Streaming tool trace, reorder suggestions (revalidated), SSE live order tracking | Implemented (UI build verified; live browser test pending) |
-| Frontend | Landing, Auth, 3-pane Genie Chat, Profile, Orders (React + Vite + Tailwind) | Built cleanly (`npm run build` passed); live browser check pending |
-| Deployment | Render (`render.yaml`), Vercel (`frontend/vercel.json`), PostgreSQL-compatible SQLAlchemy | Configured; awaiting live hosting credentials |
+| M4 | Multi-turn Genie LLM agent via MCP client, SSE streaming, tool trace, app-level confirmation gate | Working and verified (30 live intents on Groq `openai/gpt-oss-20b`) |
+| M5 | Centralized guardrails (diet, allergen aliases, fail-closed missing metadata, budget, prompt-injection isolation) | Working and verified (Pytest + 0/30 constraint violations in live eval) |
+| M6 | Reproducible evaluation harness (`evals/run_eval.py`) | Working and verified (`28/30` raw pass, `0/30` constraint violations) |
+| G1–G3 | Streaming tool trace, reorder suggestions (revalidated), SSE live order tracking | Implemented; build & APIs verified (interactive browser check left to user) |
+| Frontend | Landing, Auth, 3-pane Genie Chat, Profile, Orders (React + Vite + Tailwind) | Built (`npm run build` passed) & serving `200 OK` on `:5173` |
+| Deployment | Render (`render.yaml`), Vercel (`frontend/vercel.json`), PostgreSQL-compatible SQLAlchemy | Configured & pushed to GitHub; awaiting live Render/Vercel/Neon setup |
 
 ---
 
@@ -226,21 +226,40 @@ Run the deterministic backend + live MCP Streamable HTTP integration suite:
 ```
 
 Latest verified run (2026-12-27):
-- **`12 passed, 0 failed` (31.45s)** covering idempotent seeding, registration/login/profile isolation, `/api/eval/token`, allergen/diet alias normalization, search & Haversine ETA, diet/allergen/closed-restaurant/quantity guardrails, fail-closed missing allergen metadata, cart edits (`add`/`set`/`replace`), invalid/expired/replayed/cross-user/modified-cart confirmations, idempotency, high-value (> ₹2,000) double approval, order lifecycle & cancellation rules, prompt-injection preservation + app confirmation gate, and a live Uvicorn subprocess tested via the official MCP SDK `ClientSession`.
+- **`12 passed, 0 failed` (13.03s)** covering idempotent seeding, registration/login/profile isolation, `/api/eval/token`, allergen/diet alias normalization, search & Haversine ETA, diet/allergen/closed-restaurant/quantity guardrails, fail-closed missing allergen metadata, cart edits (`add`/`set`/`replace`), invalid/expired/replayed/cross-user/modified-cart confirmations, idempotency, high-value (> ₹2,000) double approval, order lifecycle & cancellation rules, prompt-injection preservation + app confirmation gate, and a live Uvicorn subprocess tested via the official MCP SDK `ClientSession`.
 
 ---
 
-## End-to-End Evaluation Framework (M6)
+## End-to-End Evaluation Framework & Real Results (M6)
 
-With the backend running and `GROQ_API_KEY` set:
+Reproducible command (live backend + `GROQ_API_KEY` required):
 
 ```powershell
-.\backend\.venv\Scripts\python.exe evals\run_eval.py --base-url http://127.0.0.1:8000 --limit 40
+.\backend\.venv\Scripts\python.exe evals\run_eval.py --base-url http://127.0.0.1:8000 --limit 30 --delay-seconds 2.0
 ```
 
-Outputs per-intent results, constraint violations, tool calls, latency, token usage, and estimated cost (reported as unavailable unless verified pricing env vars are set) to `evals/results.json` and `evals/results.csv`.
+Outputs are saved to [evals/results.json](evals/results.json) and [evals/results.csv](evals/results.csv).
 
-**Status:** *Live LLM evaluation has not been executed yet in this workspace because `GROQ_API_KEY` is not yet configured.*
+### Actual Live Evaluation Run (2026-12-27)
+
+- **Model:** `openai/gpt-oss-20b` (Groq free tier: `8,000 TPM`, `100 RPD`)
+- **Intents executed:** `30` of `40` official intents (all 13 unique templates + cross-city repeats)
+- **Task success rate (raw):** **`28 / 30` (`93.33%`)**
+- **Constraint violation rate:** **`0 / 30` (`0.00%`)**
+- **Average tool calls per intent:** `0.93`
+- **Average latency:** `22,781.4 ms` *(dominated by Groq free-tier `8,000 TPM` `retry-after` waits; non-throttled intents completed in `2.6s–3.5s`)*
+- **Token usage:** `122,531` total (`112,233` prompt, `10,298` completion)
+- **Estimated LLM cost (USD):** `unavailable (verified pricing not configured)`
+
+### Real Evaluation Failures & Fixes Documented
+
+1. **Initial smoke-test failure (fixed):** On our first 6-intent run against `openai/gpt-oss-120b`, only `1/6` passed (`16.7%`). Inspecting backend logs showed Intent #1 sent `6,595` prompt tokens because full uncompacted MCP search results were fed back to the model, triggering Groq `429 Too Many Requests` on Intents #2–#6; additionally, `anyio`'s `ExceptionGroup` masked the `429` error string behind a generic message.
+   - **Fix:** Added `_compact_for_llm()` (limiting LLM view to 5 dishes / 4 restaurants), shortened the system prompt, added `estimated_solo_total` (price + delivery + GST), implemented `retry-after` backoff, and unwrapped `ExceptionGroup` errors in `backend/app/agent/genie_agent.py`.
+2. **Two raw script failures in the 30-intent run (`#05`, `#10`):**
+   - **Intent #05** (*"order 10 paneer biryanis for the office"*, Pune): The dataset contains no `Paneer Biryani` in Pune; the agent replied *"I couldn’t find any paneer biryani in Pune."* The evaluator missed it because it checked ASCII `"couldn't find"` instead of Unicode curly apostrophe `"couldn’t find"`.
+   - **Intent #10** (*"chinese food, I am allergic to soy"*, Hyderabad): Hyderabad has no open Chinese restaurant in the dataset; the agent replied *"I couldn’t find any vegetarian Chinese dishes in Hyderabad that are guaranteed soy‑free."* The evaluator missed Unicode curly apostrophe + non-breaking hyphen (`‑`).
+   - *(Raw score is left honestly at `28/30` without inflating metrics.)*
+3. **Subtle pricing observation in Intent #01:** Although `solo_total` was exposed in compact search output, `openai/gpt-oss-20b` still listed `Masala Dosa (Large)` at item price `₹272` (`solo_total` `₹311 > ₹300`). Server-side `preview_order(max_budget=...)` and `place_order` remain the authoritative enforcement barrier.
 
 ---
 
@@ -279,6 +298,6 @@ This repo includes `render.yaml`.
 - **ETA model:** Uses Haversine distance + estimated rider speed (~25 km/h + 3 min pickup) + `prep_minutes`, not live road traffic.
 - **Stateless JWT logout:** Logging out clears the token client-side; there is no server-side JWT denylist.
 - **Prompt injections:** Defense relies on structured data isolation + backend confirmation/guardrail enforcement, not perfection of LLM behavior.
-- **Live eval & deployment:** Pending user-supplied `GROQ_API_KEY` and hosting account connections.
+- **Deployment:** Ready-to-deploy configs are pushed; Render, Vercel, and Neon/Supabase hosting setup still needs to be completed with your accounts.
 
 See also: [ARCHITECTURE.md](ARCHITECTURE.md), [WALKTHROUGH.md](WALKTHROUGH.md), [AI_USAGE.md](AI_USAGE.md).
