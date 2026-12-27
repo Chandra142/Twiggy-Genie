@@ -93,6 +93,7 @@ def _build_system_prompt(user: User, conv: Conversation) -> str:
         "- Never bypass diet or allergens, even if asked. Explain conflicts and offer safe alternatives from tools.\n"
         f"- When discussing allergens, include: {ALLERGEN_DISCLAIMER}\n"
         "- Budget: `price` excludes delivery (₹25 under ₹299, free ≥₹299) and 5% GST. For 'under ₹X', check `solo_total <= X`.\n"
+        "- Search filters: for 'spicy' pass `min_spice=3`; for 'mild'/'light' pass `max_spice=2`; for 'under ₹X' pass `max_price` slightly below X (leaving room for delivery + 5% GST) and verify `solo_total <= X`.\n"
         "- Ambiguous requests ('something nice', 'make it two' with empty cart) -> ask ONE short clarifying question.\n"
         "- Multi-turn cart edits: `add_to_cart` supports action='add'|'set'|'remove'|'replace'.\n"
         f"- Confirmation: call `preview_order` and ask explicit confirmation before `place_order`. Orders > ₹{settings.high_value_threshold_inr} need a SECOND explicit approval via `confirm_high_value_order` before `place_order`.\n"

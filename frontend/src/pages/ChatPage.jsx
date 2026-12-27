@@ -17,6 +17,7 @@ import { CartPanel } from '../components/CartPanel';
 import { ConfirmationCard } from '../components/ConfirmationCard';
 import { DishCard } from '../components/DishCard';
 import { OrderTimeline } from '../components/OrderTimeline';
+import { SimpleMarkdown } from '../components/SimpleMarkdown';
 import { ToolTrace } from '../components/ToolTrace';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -607,8 +608,14 @@ export function ChatPage() {
                   ) : (
                     <div className="w-full max-w-[95%]">
                       <ToolTrace trace={m.tool_calls_trace} />
-                      <div className="rounded-2xl rounded-tl-sm border border-stone-200 bg-white px-4 py-3 text-sm text-stone-800 shadow-sm whitespace-pre-wrap leading-relaxed">
-                        {m.content || (streaming ? 'Thinking…' : '')}
+                      <div className="rounded-2xl rounded-tl-sm border border-stone-200 bg-white px-4 py-3 text-sm text-stone-800 shadow-sm leading-relaxed">
+                        {m.content ? (
+                          <SimpleMarkdown content={m.content} />
+                        ) : streaming ? (
+                          'Thinking…'
+                        ) : (
+                          ''
+                        )}
                       </div>
 
                       {m.recommended_dishes && m.recommended_dishes.length > 0 && (
